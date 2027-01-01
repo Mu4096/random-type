@@ -1266,12 +1266,36 @@ kbd {
   transform: rotate(-2deg);
 }
 
+.ranking-scope {
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+  margin: 1.2rem 0 0;
+}
+
+.ranking-scope-tab {
+  padding: 0.35rem 1.1rem;
+  font-weight: 800;
+  color: var(--ink);
+  background: var(--white);
+  border: var(--line);
+  border-radius: 999px;
+  box-shadow: 3px 3px 0 var(--ink);
+  cursor: pointer;
+}
+
+.ranking-scope-tab.selected {
+  color: var(--white);
+  background: var(--main);
+  transform: translateY(-2px);
+}
+
 .ranking-tabs {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.6rem;
-  margin: 1.5rem 0 1rem;
+  margin: 0.85rem 0 0.9rem;
 }
 
 .ranking-tab {
@@ -1296,17 +1320,60 @@ kbd {
   transform: translateY(-2px);
 }
 
-.ranking-empty {
+.ranking-body {
+  width: 100%;
+  max-width: 780px;
+  max-height: min(54vh, 520px);
+  margin: 0 auto 0.6rem;
+  padding: 0 0.3rem;
+  overflow-y: auto;
+}
+
+.ranking-empty,
+.ranking-loading,
+.ranking-error {
   margin: 2rem 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.ranking-error {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.ranking-out-summary {
+  display: inline-block;
+  margin: 0.25rem auto 0.6rem;
+  padding: 0.35rem 1rem;
+  font-weight: 800;
+  color: var(--ink);
+  background: #fff4b8;
+  border: var(--line);
+  border-radius: 999px;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.ranking-out-summary strong {
+  color: var(--main);
+  font-family: var(--font-heavy);
+  font-weight: normal;
+  font-size: 1.15em;
+}
+
+.ranking-notice {
+  margin: 0.25rem auto 0.6rem;
+  font-size: 0.9rem;
+  font-weight: 700;
   color: var(--muted);
 }
 
 .ranking-table {
   width: 100%;
   max-width: 760px;
-  margin: 0 auto 1rem;
+  margin: 0 auto 0.5rem;
   border-collapse: separate;
-  border-spacing: 0 6px;
+  border-spacing: 0 5px;
 }
 
 .ranking-table th {
@@ -1317,7 +1384,7 @@ kbd {
 }
 
 .ranking-table td {
-  padding: 0.45rem 0.5rem;
+  padding: 0.38rem 0.5rem;
   background: var(--white);
   border-top: var(--line);
   border-bottom: var(--line);
@@ -1334,8 +1401,8 @@ kbd {
 }
 
 .ranking-table tbody tr {
-  animation: slide-in 0.3s cubic-bezier(0.3, 1.5, 0.6, 1) backwards;
-  animation-delay: calc(var(--i) * 0.05s);
+  animation: slide-in 0.28s cubic-bezier(0.3, 1.5, 0.6, 1) backwards;
+  animation-delay: calc(var(--i) * 0.03s);
 }
 
 .ranking-table .rank {

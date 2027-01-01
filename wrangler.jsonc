@@ -1,0 +1,17 @@
+{
+  // Cloudflare Workers + Static Assets + D1 設定
+  "name": "random-type",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "random-type-ranking",
+      "database_id": "c067a6f2-6081-463d-b61d-61ebf7143391"
+    }
+  ]
+}

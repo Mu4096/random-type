@@ -19,6 +19,7 @@
 |---|---|
 | Space / Enter | 開始（結果画面では Space でもう一度、Enter でランキングと登録） |
 | ← → | 難易度の切り替え |
+| Tab | ランキング画面で「みんなのランキング／自分の記録」を切り替え |
 | R | ランキングを見る（タイトル画面） |
 | Backspace | ランキングに登録しない（結果から入ったランキング画面） |
 | Esc | タイトルに戻る（プレイ中は中断） |
@@ -41,7 +42,7 @@
 - **盛り上げ演出**：コンボ、15コンボからのフィーバー、紙吹雪、入れ替わったキーを見つけたときの「みっけ！」など。演出はスコアに影響しません
 - **効果音**：素材ファイルを使わず、Web Audio でその場で合成（画面の隅でミュート可）
 - **放置したときの宣伝動画**：タイトル画面で30秒操作しないと宣伝動画が流れ、何かキーを押すと戻ります（画面の隅の 📺 ボタンでオン・オフ。初期値はオフ）
-- **結果とランキング**：打鍵数・ミス数・最大コンボと、GOD〜D のランク評価。難易度別に上位10件をブラウザ内（localStorage）に保存するローカルランキング
+- **結果とランキング**：打鍵数・ミス数・最大コンボと、GOD〜D のランク評価。難易度別のオンラインランキング（みんなのランキング・上位20件）とブラウザ内（localStorage）の自分の記録（上位10件）を切り替えて確認でき、結果画面から1回の入力でまとめて登録できます
 
 問題文は、日常・食べ物・動物・季節の行事・ことわざ・早口言葉などのオリジナル短文100文です。
 
@@ -72,7 +73,7 @@ http://localhost:5173 を開くと遊べます。
 
 - [Vite](https://vite.dev/) + TypeScript（フレームワーク・ランタイム依存なし）
 - [Vitest](https://vitest.dev/) によるテスト
-- Cloudflare Pages で公開（https://random-type.mahoubin.com/）。GitHub Actions（`.github/workflows/ci.yml`）で `main` への push や PR のたびにテスト・ビルドを実行
+- Cloudflare Workers + Static Assets + D1 でフロントエンド配信とオンラインランキング API を構成（`wrangler.jsonc` / `worker/` / `db/`）。GitHub Actions（`.github/workflows/ci.yml`）で `main` への push や PR のたびにテスト・ビルドを実行
 
 ゲームロジック（キーの入れ替え・ローマ字判定・スコア・ランキング）は DOM に依存させず、Vitest でテストしています。
 
@@ -80,6 +81,13 @@ http://localhost:5173 を開くと遊べます。
 
 ```
 ├─ index.html
+├─ wrangler.jsonc        Cloudflare Workers + Static Assets + D1 設定
+├─ db/
+│  └─ schema.sql         オンラインランキング用 D1 スキーマ
+├─ worker/
+│  ├─ index.ts           Workers エントリーポイント（/api/session, /api/ranking）
+│  ├─ validation.ts      API 入力バリデーション
+│  └─ types.ts           D1 / Assets バインディング型定義
 ├─ public/
 │  ├─ favicon.svg        ファビコン
 │  └─ ogp.png            URL を共有したときの画像（tools/ogp.html から書き出す）

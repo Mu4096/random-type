@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_NAME,
+  ONLINE_RANKING_SIZE,
   RANKING_SIZE,
   addEntry,
   compareScore,
@@ -78,6 +79,16 @@ describe('rankOf / addEntry', () => {
     expect(inserted.list.at(-1)!.correct).toBe(20)
   })
 
+  it(`上限に ${ONLINE_RANKING_SIZE} を渡せば上位20件まで扱える`, () => {
+    let list: RankingEntry[] = []
+    for (let i = 1; i <= ONLINE_RANKING_SIZE; i++) {
+      list = addEntry(list, entry(i * 10), ONLINE_RANKING_SIZE).list
+    }
+    expect(list).toHaveLength(ONLINE_RANKING_SIZE)
+    expect(rankOf(list, entry(15), ONLINE_RANKING_SIZE)).toBe(20)
+    expect(rankOf(list, entry(5), ONLINE_RANKING_SIZE)).toBeNull()
+  })
+
   it('元のランキングを書き換えない', () => {
     const list = [entry(10)]
     addEntry(list, entry(20))
@@ -88,6 +99,10 @@ describe('rankOf / addEntry', () => {
 describe('normalizeName', () => {
   it('前後の空白を除く', () => {
     expect(normalizeName('  たろう  ')).toBe('たろう')
+  })
+  it('制御文字を取り除く', () => {
+    expect(normalizeName('た\u0000ろ\nう\u001F\u007F')).toBe('たろう')
+    expect(normalizeName('\u0000\t\r\n')).toBe(DEFAULT_NAME)
   })
   it('10文字で切る（日本語も1文字）', () => {
     expect(normalizeName('あいうえおかきくけこさし')).toBe('あいうえおかきくけこ')
@@ -111,6 +126,13 @@ describe('sanitizeEntries', () => {
     const good = [entry(10), entry(30)]
     const data = [...good, { id: 'x', name: 'bad' }, 'oops', { ...entry(20), correct: 'NaN' }]
     expect(sanitizeEntries(data).map((e) => e.correct)).toEqual([30, 10])
+  })
+  it('上限を指定すれば20件まで保持できる', () => {
+    const data = Array.from({ length: 25 }, (_, i) => entry((i + 1) * 5))
+    const result = sanitizeEntries(data, ONLINE_RANKING_SIZE)
+    expect(result).toHaveLength(ONLINE_RANKING_SIZE)
+    expect(result[0].correct).toBe(125)
+    expect(result.at(-1)!.correct).toBe(30)
   })
   it('旧形式（kpm フィールドあり）のデータも壊さず読み込み、kpm は取り除く', () => {
     const legacy = [

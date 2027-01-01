@@ -14,11 +14,12 @@ import {
   type HypeEvent,
 } from '../logic/hype'
 import { SWAP_CODES, defaultLayout, isChanged, type Layout } from '../logic/keys'
-import { NAME_MAX, RANKING_SIZE, addEntry, normalizeName, rankOf, type RankingEntry } from '../logic/ranking'
+import { NAME_MAX, ONLINE_RANKING_SIZE, RANKING_SIZE, addEntry, normalizeName, rankOf, type RankingEntry } from '../logic/ranking'
 import { shuffleLayout, type Difficulty } from '../logic/shuffle'
 import { AttractVideo } from './attract'
 import { Fx, PARTY_COLORS } from './fx'
 import { KeyboardView } from './keyboard'
+import { fetchOnlineRanking, startPlaySession, submitOnlineRanking, type OnlineRankingResult } from './onlineRanking'
 import { loadRanking, newEntryId, saveRanking } from './rankingStore'
 import { Sound, comboPitch } from './sound'
 
@@ -65,13 +66,28 @@ const METER_MIN_LEVEL = 0.12
 const TIER_COLORS = ['#3fa2ff', '#2ecf8f', '#ff4f9a', '#8f63ff', '#ffb800']
 
 type Screen = 'title' | 'game' | 'result' | 'ranking'
+type RankingScope = 'online' | 'local'
 
 /** 結果画面から入ったランキング画面で見せる、まだ登録していない自分の記録 */
 interface Draft {
   entry: RankingEntry
-  /** 登録したら何位になるか。圏外なら null */
+  /** ローカルランキングに登録したら何位になるか。圏外なら null */
   rank: number | null
 }
+
+/** オンラインランキングに登録し終えた直後の結果（20位以内ハイライト・圏外順位表示に使う） */
+interface OnlineSubmitted {
+  difficulty: Difficulty
+  entryId: string
+  rank: number
+  total: number
+}
+
+/** オンラインランキングの取得状態 */
+type OnlineState =
+  | { difficulty: Difficulty; status: 'loading' }
+  | ({ status: 'ready' } & OnlineRankingResult)
+  | { difficulty: Difficulty; status: 'error'; error: string }
 
 /** IME が ON のときの打鍵か */
 function isImeKey(e: KeyboardEvent): boolean {
@@ -142,8 +158,32 @@ export class App {
   private naming = false
   /** ランキング画面で表示中の難易度 */
   private rankingIndex = 0
-  /** ランキング画面で光らせる記録（登録した直後） */
+  /** ランキング画面のスコープ（みんなのランキング / 自分の記録） */
+  private rankingScope: RankingScope = 'online'
+  /** ローカルランキングで光らせる記録（登録した直後） */
   private highlightId: string | null = null
+  /** ローカルランキングで光らせる対象の難易度 */
+  private highlightDifficulty: Difficulty | null = null
+  /** ローカル保存に失敗したときに一時表示する一覧 */
+  private localUnsaved: { difficulty: Difficulty; list: RankingEntry[] } | null = null
+  /** プレイ開始時に発行したセッション取得の連番（古い応答を捨てる） */
+  private playSessionSeq = 0
+  /** プレイ開始時のセッション取得 Promise */
+  private playSessionPromise: Promise<string | null> | null = null
+  /** 解決済みのセッショントークン（失敗・未取得時は null） */
+  private playSessionToken: string | null = null
+  /** セッション取得の非同期処理が完了済みか */
+  private playSessionResolved = true
+  /** オンラインランキング取得の連番（レースコンディション対策） */
+  private fetchSeq = 0
+  /** 現在のオンラインランキング取得状態 */
+  private onlineState: OnlineState | null = null
+  /** 直前にオンライン登録した記録の順位情報 */
+  private onlineSubmitted: OnlineSubmitted | null = null
+  /** オンライン登録時の控えめな注意文（送信失敗など） */
+  private onlineNotice: { difficulty: Difficulty; text: string } | null = null
+  /** ランキング送信中か（二重送信防止） */
+  private submitting = false
 
   constructor(root: HTMLElement) {
     this.root = root
@@ -200,6 +240,17 @@ export class App {
   private showTitle(): void {
     this.screen = 'title'
     this.game = null
+    this.draft = null
+    this.naming = false
+    this.submitting = false
+    this.playSessionSeq++
+    this.playSessionPromise = null
+    this.playSessionToken = null
+    this.playSessionResolved = true
+    this.fetchSeq++
+    this.onlineSubmitted = null
+    this.onlineNotice = null
+    this.localUnsaved = null
     cancelAnimationFrame(this.rafId)
     clearTimeout(this.firstSwapTimer)
     clearInterval(this.titleTimer)
@@ -350,8 +401,32 @@ export class App {
     this.screen = 'game'
     this.attract.disarm()
     clearInterval(this.titleTimer)
+    clearTimeout(this.gradeTimer)
     this.resetHype()
+    this.draft = null
+    this.naming = false
+    this.submitting = false
+    this.highlightId = null
+    this.highlightDifficulty = null
+    this.localUnsaved = null
+    this.onlineSubmitted = null
+    this.onlineNotice = null
+    this.fetchSeq++
     const difficulty = DIFFICULTIES[this.difficultyIndex]
+    const sessionSeq = ++this.playSessionSeq
+    this.playSessionToken = null
+    this.playSessionResolved = false
+    // オンラインランキング用セッションを非同期で発行する（ゲーム開始は待たない）
+    this.playSessionPromise = startPlaySession(difficulty.id).then((token) => {
+      if (this.playSessionSeq === sessionSeq) {
+        this.playSessionToken = token
+        this.playSessionResolved = true
+        if (this.screen === 'ranking' && this.draft) {
+          this.refreshDraftRegisterUi()
+        }
+      }
+      return token
+    })
     const now = performance.now()
     const game = new Game({ difficulty: difficulty.id, sentences: SENTENCES }, now)
     this.game = game
@@ -680,6 +755,7 @@ export class App {
       entry: { id: newEntryId(), name: '', correct, miss, qwertyMiss, date: new Date().toISOString() },
       rank,
     }
+    const canOnline = !this.playSessionResolved || this.playSessionToken !== null
     this.root.innerHTML = `
       <div class="screen result-screen">
         <h2 class="result-title">タイムアップ！</h2>
@@ -690,7 +766,7 @@ export class App {
           </dl>
           ${this.meterHtml(difficulty.id, gradeValue)}
         </div>
-        ${rank === null ? `<p class="rank-out">ランク外… 次こそトップ${RANKING_SIZE}入りを目指そう！</p>` : ''}
+        ${rank === null && !canOnline ? `<p class="rank-out">ランク外… 次こそトップ${RANKING_SIZE}入りを目指そう！</p>` : ''}
         <div class="choices${rank === null ? '' : ' has-rank-bubble'}">
           <button class="choice choice-title"><kbd>Esc</kbd> タイトルへ</button>
           <button class="choice choice-retry"><kbd>Space</kbd> もう一度</button>
@@ -817,16 +893,108 @@ export class App {
     }
   }
 
-  /** ランキングに登録して、通常のランキング画面に切り替える（自分の行を光らせる） */
-  private register(rawName: string): void {
+  /** 未登録の記録を、ローカルまたはオンラインの少なくとも一方に登録できるか */
+  private canRegisterDraft(): boolean {
+    if (!this.draft) return false
+    return this.draft.rank !== null || !this.playSessionResolved || this.playSessionToken !== null
+  }
+
+  /** ランキングに登録して、通常のランキング画面に切り替える（ローカルとオンラインにまとめて登録） */
+  private async register(rawName: string): Promise<void> {
+    if (!this.draft || this.submitting || !this.canRegisterDraft()) return
+    const draft = this.draft
     const difficulty = DIFFICULTIES[this.difficultyIndex]
-    if (!this.draft || this.draft.rank === null) return
-    const entry = { ...this.draft.entry, name: normalizeName(rawName) }
+    const name = normalizeName(rawName)
+    const localEntry: RankingEntry = { ...draft.entry, name }
+    const sessionSeq = this.playSessionSeq
+    const sessionPromise = this.playSessionPromise
+    this.setSubmitting(true)
+
+    // ローカルは上位10件以内なら保存する
+    let localSaved = false
+    let localHighlightId: string | null = null
+    let localUnsaved: { difficulty: Difficulty; list: RankingEntry[] } | null = null
+    if (draft.rank !== null) {
+      const { list } = addEntry(loadRanking(difficulty.id), localEntry)
+      const saved = saveRanking(difficulty.id, list)
+      localSaved = true
+      localHighlightId = localEntry.id
+      if (!saved) localUnsaved = { difficulty: difficulty.id, list }
+    }
+
+    // オンラインはプレイ開始時のセッションがあれば送信する（解決待ちも含める）
+    const token = sessionPromise ? await sessionPromise : this.playSessionToken
+    if (this.screen !== 'ranking' || this.playSessionSeq !== sessionSeq) return
+
+    let onlineSubmitted: OnlineSubmitted | null = null
+    let onlineNotice: { difficulty: Difficulty; text: string } | null = null
+    let onlineStateFromSubmit: OnlineState | null = null
+
+    if (token) {
+      try {
+        const res = await submitOnlineRanking({
+          token,
+          difficulty: difficulty.id,
+          name,
+          correct: draft.entry.correct,
+          miss: draft.entry.miss,
+          qwertyMiss: draft.entry.qwertyMiss,
+        })
+        if (this.screen !== 'ranking' || this.playSessionSeq !== sessionSeq) return
+        this.playSessionToken = null
+        this.playSessionPromise = null
+        this.playSessionResolved = true
+        onlineSubmitted = {
+          difficulty: difficulty.id,
+          entryId: res.entry.id,
+          rank: res.rank,
+          total: res.total,
+        }
+        onlineStateFromSubmit = {
+          status: 'ready',
+          difficulty: difficulty.id,
+          entries: res.entries,
+          total: res.total,
+        }
+      } catch (err) {
+        if (this.screen !== 'ranking' || this.playSessionSeq !== sessionSeq) return
+        const reason = err instanceof Error && err.message ? err.message : '通信エラー'
+        onlineNotice = {
+          difficulty: difficulty.id,
+          text: localSaved
+            ? `オンライン登録に失敗しました（${reason}）。自分の記録には保存しました。「💻 自分」タブで確認できます。`
+            : `オンライン登録に失敗しました（${reason}）。`,
+        }
+      }
+    } else {
+      onlineNotice = {
+        difficulty: difficulty.id,
+        text: localSaved
+          ? 'オンラインに接続できなかったため、自分の記録にのみ保存しました。「💻 自分」タブで確認できます。'
+          : 'オンラインに接続できなかったため登録できませんでした。',
+      }
+    }
+
+    this.submitting = false
     this.draft = null
-    const { list } = addEntry(loadRanking(difficulty.id), entry)
-    const saved = saveRanking(difficulty.id, list)
-    this.sound.play('complete')
-    this.showRanking(this.difficultyIndex, entry.id, saved ? undefined : list)
+    this.naming = false
+    this.highlightId = localHighlightId
+    this.highlightDifficulty = localHighlightId ? difficulty.id : null
+    this.localUnsaved = localUnsaved
+    this.onlineSubmitted = onlineSubmitted
+    this.onlineNotice = onlineNotice
+    if (onlineStateFromSubmit) {
+      // 進行中の古い取得結果で最新の一覧を上書きしないようにする
+      this.fetchSeq++
+      this.onlineState = onlineStateFromSubmit
+    }
+    const succeeded = localSaved || onlineSubmitted !== null
+    if (succeeded) this.sound.play('complete')
+    this.showRanking(this.difficultyIndex, {
+      scope: this.rankingScope,
+      keepSubmitted: true,
+      celebrate: succeeded,
+    })
   }
 
   /** 結果の数字を 0 から数え上げる */
@@ -868,80 +1036,135 @@ export class App {
   /** 結果画面から、遊んだ難易度のランキングに自分の記録（未登録）を並べて表示する */
   private showDraftRanking(): void {
     if (!this.draft) return
-    this.showRanking(this.difficultyIndex, null, undefined, true)
+    this.showRanking(this.difficultyIndex, { withDraft: true, scope: 'online' })
   }
 
   /**
    * ランキング画面を表示する。
-   * @param highlightId 光らせる記録（登録した直後）
-   * @param unsavedList 保存に失敗したときに表示するランキング
-   * @param withDraft 未登録の自分の記録を並べて、登録できるようにする（結果画面から来たとき）
+   * @param options.withDraft 未登録の自分の記録を並べて、登録できるようにする（結果画面から来たとき）
+   * @param options.scope 初期表示するタブ（既定はみんなのランキング）
+   * @param options.keepSubmitted 直前の登録結果（ハイライト・順位・注意文）を引き継ぐか
+   * @param options.celebrate 登録成功時の紙吹雪を出すか
    */
   private showRanking(
     index: number,
-    highlightId: string | null = null,
-    unsavedList?: RankingEntry[],
-    withDraft = false,
+    options?: {
+      withDraft?: boolean
+      scope?: RankingScope
+      keepSubmitted?: boolean
+      celebrate?: boolean
+    },
   ): void {
+    const withDraft = options?.withDraft ?? false
+    const scope = options?.scope ?? 'online'
+    const keepSubmitted = options?.keepSubmitted ?? false
+    const celebrate = options?.celebrate ?? false
+
     this.screen = 'ranking'
     this.attract.disarm()
     clearInterval(this.titleTimer)
     clearTimeout(this.gradeTimer)
-    if (highlightId) this.fx.confettiRain(120)
+    if (celebrate) this.fx.confettiRain(120)
     if (!withDraft) this.draft = null
+    if (!keepSubmitted) {
+      this.highlightId = null
+      this.highlightDifficulty = null
+      this.localUnsaved = null
+      this.onlineSubmitted = null
+      this.onlineNotice = null
+    }
     this.naming = false
+    this.submitting = false
     this.rankingIndex = index
-    this.highlightId = highlightId
+    this.rankingScope = scope
     const draft = this.draft
     this.root.innerHTML = `
       <div class="screen ranking-screen">
         <h2 class="ranking-title">🏆 ランキング</h2>
+        <div class="ranking-scope">
+          <button type="button" class="ranking-scope-tab" data-scope="online">🌐 みんな</button>
+          <button type="button" class="ranking-scope-tab" data-scope="local">💻 自分</button>
+        </div>
         <div class="ranking-tabs">
-          ${DIFFICULTIES.map((d, i) => `<button class="ranking-tab difficulty-${d.id}" data-index="${i}"${draft && i !== index ? ' disabled' : ''}>${d.name}</button>`).join('')}
+          ${DIFFICULTIES.map((d, i) => `<button type="button" class="ranking-tab difficulty-${d.id}" data-index="${i}"${draft && i !== index ? ' disabled' : ''}>${d.name}</button>`).join('')}
         </div>
         <div class="ranking-body"></div>
+        <p class="ranking-out-summary" hidden></p>
+        <p class="ranking-notice" hidden></p>
         <p class="warning ranking-unsaved" hidden>ブラウザに保存できなかったので、この記録はページを閉じると消えます</p>
-        ${draft === null ? this.rankingGuideHtml() : this.draftRegisterHtml(draft)}
+        ${draft === null ? this.rankingGuideHtml() : this.draftRegisterHtml()}
       </div>`
+    this.root.querySelectorAll<HTMLButtonElement>('.ranking-scope-tab').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (this.submitting) return
+        const nextScope = button.dataset.scope === 'local' ? 'local' : 'online'
+        this.setRankingScope(nextScope)
+        button.blur()
+        if (this.naming) this.root.querySelector<HTMLInputElement>('.name-input')?.focus()
+      })
+    })
     this.root.querySelectorAll<HTMLButtonElement>('.ranking-tab').forEach((button) => {
       button.addEventListener('click', () => {
-        if (this.draft) return
-        this.rankingIndex = Number(button.dataset.index)
-        this.renderRanking()
+        if (this.draft || this.submitting) return
+        this.switchRankingDifficulty(Number(button.dataset.index))
         button.blur()
       })
     })
-    if (draft && draft.rank !== null) this.bindNameInput()
-    this.renderRanking(unsavedList)
+    if (draft && this.canRegisterDraft()) this.bindNameInput()
+
+    const difficulty = DIFFICULTIES[this.rankingIndex]
+    if (this.rankingScope === 'online') {
+      if (keepSubmitted && this.onlineState?.status === 'ready' && this.onlineState.difficulty === difficulty.id) {
+        this.renderRanking()
+      } else {
+        this.loadOnlineRanking(difficulty.id)
+      }
+    } else {
+      this.fetchSeq++
+      this.renderRanking()
+    }
   }
 
   /** 通常のランキング画面の操作案内 */
   private rankingGuideHtml(): string {
-    return `<p class="guide">← → で難易度を切り替え　<kbd>Space</kbd> か <kbd>Enter</kbd> でこの難易度をプレイ　<kbd>Esc</kbd> でタイトルへ</p>`
+    return `<p class="guide">← → で難易度を切り替え　<kbd>Tab</kbd> でみんな／自分を切り替え　<kbd>Space</kbd> か <kbd>Enter</kbd> でこの難易度をプレイ　<kbd>Esc</kbd> でタイトルへ</p>`
   }
 
   /** 結果画面から来たときの、登録ボタン・ニックネーム入力欄・操作案内 */
-  private draftRegisterHtml(draft: Draft): string {
-    const register =
-      draft.rank === null
-        ? `<p class="rank-out">ランク外… トップ${RANKING_SIZE}に入ると登録できます</p>`
-        : `<div class="register-buttons">
-            <button class="register-button"><kbd>Enter</kbd> ランキングに登録する</button>
-            <button class="decline-button"><kbd>Backspace</kbd> 登録しない</button>
-          </div>
-          <div class="register-input" hidden>
-            <label>ニックネーム（${NAME_MAX}文字まで）<input class="name-input" type="text" autocomplete="off" spellcheck="false" placeholder="名無しさん" /></label>
-            <p class="guide"><kbd>Enter</kbd> で登録　<kbd>Esc</kbd> でやめる</p>
-          </div>`
+  private draftRegisterHtml(): string {
+    const register = !this.canRegisterDraft()
+      ? `<p class="rank-out">ランク外… トップ${RANKING_SIZE}に入ると登録できます</p>`
+      : `<div class="register-buttons">
+          <button type="button" class="register-button"><kbd>Enter</kbd> ランキングに登録する</button>
+          <button type="button" class="decline-button"><kbd>Backspace</kbd> 登録しない</button>
+        </div>
+        <div class="register-input" hidden>
+          <label>ニックネーム（${NAME_MAX}文字まで）<input class="name-input" type="text" autocomplete="off" spellcheck="false" placeholder="名無しさん" /></label>
+          <p class="guide register-input-guide"><kbd>Enter</kbd> で登録　<kbd>Esc</kbd> でやめる</p>
+        </div>`
     return `
       <div class="ranking-register">${register}</div>
-      <p class="guide draft-guide"><kbd>Space</kbd> でもう一度　<kbd>Esc</kbd> でタイトルへ</p>`
+      <p class="guide draft-guide"><kbd>Tab</kbd> でみんな／自分を切り替え　<kbd>Space</kbd> でもう一度　<kbd>Esc</kbd> でタイトルへ</p>`
+  }
+
+  /** セッション取得が遅れて失敗したときに、登録可否の表示を更新する */
+  private refreshDraftRegisterUi(): void {
+    if (!this.draft || this.naming || this.submitting) return
+    if (this.canRegisterDraft()) return
+    const container = this.root.querySelector<HTMLElement>('.ranking-register')
+    if (container) {
+      container.innerHTML = `<p class="rank-out">ランク外… トップ${RANKING_SIZE}に入ると登録できます</p>`
+    }
   }
 
   /** 登録ボタンとニックネームの入力欄を動くようにする */
   private bindNameInput(): void {
-    this.root.querySelector('.register-button')!.addEventListener('click', () => this.setNaming(true))
-    this.root.querySelector('.decline-button')!.addEventListener('click', () => this.declineRegister())
+    this.root.querySelector('.register-button')!.addEventListener('click', () => {
+      if (!this.submitting) this.setNaming(true)
+    })
+    this.root.querySelector('.decline-button')!.addEventListener('click', () => {
+      if (!this.submitting) this.declineRegister()
+    })
     const input = this.root.querySelector<HTMLInputElement>('.name-input')!
     input.addEventListener('input', () => {
       // 上限を超えた分は切る（maxlength は絵文字などを2文字と数えるので使わない）
@@ -949,13 +1172,17 @@ export class App {
       if (chars.length > NAME_MAX) input.value = chars.slice(0, NAME_MAX).join('')
     })
     input.addEventListener('keydown', (e) => {
-      // 入力欄のキーは画面全体のキー操作（Space でもう一度など）に渡さない
+      // 入力欄のキーは画面全体のキー操作（Space でもう一度・Tab 切替など）に渡さない
       e.stopPropagation()
+      if (this.submitting) {
+        e.preventDefault()
+        return
+      }
       // 変換中の Enter・Esc は IME のためのものなので触らない
       if (e.isComposing) return
       if (e.key === 'Enter') {
         e.preventDefault()
-        this.register(input.value)
+        void this.register(input.value)
       } else if (e.key === 'Escape') {
         e.preventDefault()
         this.setNaming(false)
@@ -963,38 +1190,178 @@ export class App {
     })
   }
 
+  /** 送信中の入力ロックと案内表示を切り替える */
+  private setSubmitting(on: boolean): void {
+    this.submitting = on
+    const input = this.root.querySelector<HTMLInputElement>('.name-input')
+    if (input) input.disabled = on
+    const guide = this.root.querySelector<HTMLElement>('.register-input-guide')
+    if (guide) {
+      guide.innerHTML = on ? '登録中…' : '<kbd>Enter</kbd> で登録　<kbd>Esc</kbd> でやめる'
+    }
+    this.root.querySelectorAll<HTMLButtonElement>('.ranking-scope-tab').forEach((button) => {
+      button.disabled = on
+    })
+  }
+
   /** 登録せずに、自分の行を消した通常のランキング画面にする */
   private declineRegister(): void {
-    this.showRanking(this.rankingIndex)
+    this.showRanking(this.rankingIndex, { scope: this.rankingScope })
   }
 
   /** ニックネームの入力欄を開く・閉じる */
   private setNaming(on: boolean): void {
     this.naming = on
-    this.root.querySelector<HTMLElement>('.register-buttons')!.hidden = on
-    this.root.querySelector<HTMLElement>('.register-input')!.hidden = !on
-    this.root.querySelector<HTMLElement>('.draft-guide')!.hidden = on
-    const input = this.root.querySelector<HTMLInputElement>('.name-input')!
-    if (on) input.focus()
-    else input.blur()
+    const buttons = this.root.querySelector<HTMLElement>('.register-buttons')
+    const inputBox = this.root.querySelector<HTMLElement>('.register-input')
+    const guide = this.root.querySelector<HTMLElement>('.draft-guide')
+    const input = this.root.querySelector<HTMLInputElement>('.name-input')
+    if (buttons) buttons.hidden = on
+    if (inputBox) inputBox.hidden = !on
+    if (guide) guide.hidden = on
+    if (input) {
+      if (on) input.focus()
+      else input.blur()
+    }
   }
 
-  private renderRanking(unsavedList?: RankingEntry[]): void {
+  /** みんなのランキング／自分の記録を切り替える */
+  private setRankingScope(scope: RankingScope): void {
+    if (this.rankingScope === scope) return
+    this.rankingScope = scope
     const difficulty = DIFFICULTIES[this.rankingIndex]
+    if (scope === 'online') {
+      if (this.onlineState?.status === 'ready' && this.onlineState.difficulty === difficulty.id) {
+        this.renderRanking()
+      } else {
+        this.loadOnlineRanking(difficulty.id)
+      }
+    } else {
+      // 読み込み中だったオンライン取得の応答で描画が上書きされないようにする
+      this.fetchSeq++
+      this.renderRanking()
+    }
+  }
+
+  /** スコープをトグルする（Tab キー用） */
+  private toggleRankingScope(): void {
+    this.setRankingScope(this.rankingScope === 'online' ? 'local' : 'online')
+  }
+
+  /** ランキング画面の難易度を切り替える */
+  private switchRankingDifficulty(index: number): void {
+    this.rankingIndex = index
+    const difficulty = DIFFICULTIES[this.rankingIndex]
+    if (this.rankingScope === 'online') {
+      this.loadOnlineRanking(difficulty.id)
+    } else {
+      this.fetchSeq++
+      this.renderRanking()
+    }
+  }
+
+  /** オンラインランキングを取得し、最新の要求だけが画面を更新する */
+  private loadOnlineRanking(difficulty: Difficulty): void {
+    const seq = ++this.fetchSeq
+    this.onlineState = { difficulty, status: 'loading' }
+    this.renderRanking()
+    void fetchOnlineRanking(difficulty)
+      .then((result) => {
+        if (this.screen !== 'ranking' || this.fetchSeq !== seq) return
+        this.onlineState = { status: 'ready', ...result }
+        this.renderRanking()
+      })
+      .catch((err) => {
+        if (this.screen !== 'ranking' || this.fetchSeq !== seq) return
+        const error = err instanceof Error && err.message ? err.message : 'ランキングの取得に失敗しました'
+        this.onlineState = { difficulty, status: 'error', error }
+        this.renderRanking()
+      })
+  }
+
+  private renderRanking(): void {
+    const difficulty = DIFFICULTIES[this.rankingIndex]
+    this.root.querySelectorAll<HTMLButtonElement>('.ranking-scope-tab').forEach((button) => {
+      button.classList.toggle('selected', button.dataset.scope === this.rankingScope)
+    })
     this.root.querySelectorAll<HTMLButtonElement>('.ranking-tab').forEach((button, i) => {
       button.classList.toggle('selected', i === this.rankingIndex)
     })
-    // 保存に失敗したときの注意書きは、その記録を表示している間だけ出す
+
+    // 保存に失敗したときの注意書きは、自分の記録タブで該当難易度を表示している間だけ出す
+    const unsavedList =
+      this.rankingScope === 'local' && this.localUnsaved?.difficulty === difficulty.id
+        ? this.localUnsaved.list
+        : undefined
     this.root.querySelector<HTMLElement>('.ranking-unsaved')!.hidden = !unsavedList
-    const list = unsavedList ?? loadRanking(difficulty.id)
+
+    // オンライン送信失敗などの控えめな注意文
+    const noticeEl = this.root.querySelector<HTMLElement>('.ranking-notice')!
+    const showNotice = this.onlineNotice !== null && this.onlineNotice.difficulty === difficulty.id
+    noticeEl.hidden = !showNotice
+    noticeEl.textContent = showNotice ? this.onlineNotice!.text : ''
+
+    // オンライン登録後に20位圏外だったときの全体順位表示
+    const outSummaryEl = this.root.querySelector<HTMLElement>('.ranking-out-summary')!
+    outSummaryEl.hidden = true
+    outSummaryEl.innerHTML = ''
+
     const body = this.root.querySelector<HTMLElement>('.ranking-body')!
+    if (this.rankingScope === 'local') {
+      const list = unsavedList ?? loadRanking(difficulty.id)
+      const highlightId = this.highlightDifficulty === difficulty.id ? this.highlightId : null
+      const draftRow = this.draft ? { entry: this.draft.entry, rank: this.draft.rank } : null
+      this.renderRankingTable(body, list, RANKING_SIZE, highlightId, draftRow)
+      return
+    }
+
+    const state = this.onlineState
+    if (!state || state.difficulty !== difficulty.id || state.status === 'loading') {
+      body.innerHTML = `<p class="ranking-loading">みんなのランキングを読み込み中…</p>`
+      return
+    }
+    if (state.status === 'error') {
+      body.innerHTML = `
+        <div class="ranking-error">
+          <p>みんなのランキングを読み込めませんでした。</p>
+          <p><button type="button" class="ranking-scope-tab switch-local-button">💻 自分の記録を見る</button></p>
+        </div>`
+      body.querySelector('.switch-local-button')?.addEventListener('click', () => {
+        if (!this.submitting) this.setRankingScope('local')
+      })
+      return
+    }
+
+    const submitted = this.onlineSubmitted?.difficulty === difficulty.id ? this.onlineSubmitted : null
+    if (!this.draft && submitted) {
+      const inTop = state.entries.some((e) => e.id === submitted.entryId)
+      if (submitted.rank > ONLINE_RANKING_SIZE || !inTop) {
+        outSummaryEl.innerHTML = `今回の順位：<strong>${submitted.rank}位</strong>（${submitted.total}件中）`
+        outSummaryEl.hidden = false
+      }
+    }
+
+    const highlightId = submitted ? submitted.entryId : null
+    const draftRow = this.draft
+      ? { entry: this.draft.entry, rank: rankOf(state.entries, this.draft.entry, ONLINE_RANKING_SIZE) }
+      : null
+    this.renderRankingTable(body, state.entries, ONLINE_RANKING_SIZE, highlightId, draftRow)
+  }
+
+  /** ランキング表を DOM に描画する（未登録の記録があれば仮の位置に差し込む） */
+  private renderRankingTable(
+    body: HTMLElement,
+    list: readonly RankingEntry[],
+    limit: number,
+    highlightId: string | null,
+    draft: Draft | null,
+  ): void {
     // 未登録の自分の記録は、入る順位の位置に差し込む（押し出された記録は表示しない）。圏外なら表の最後に足す
     const rows: { entry: RankingEntry; mine: boolean }[] = list.map((entry) => ({ entry, mine: false }))
-    const draft = this.draft
     if (draft) {
       const at = draft.rank === null ? rows.length : draft.rank - 1
       rows.splice(at, 0, { entry: draft.entry, mine: true })
-      if (draft.rank !== null) rows.length = Math.min(rows.length, RANKING_SIZE)
+      if (draft.rank !== null) rows.length = Math.min(rows.length, limit)
     }
     if (rows.length === 0) {
       body.innerHTML = `<p class="ranking-empty">まだ記録がありません。最初の挑戦者になろう！</p>`
@@ -1011,7 +1378,7 @@ export class App {
               const out = mine && draft?.rank === null
               const name = mine ? `あなた<span class="draft-tag">未登録</span>` : escapeHtml(e.name)
               return `
-            <tr class="${mine || e.id === this.highlightId ? 'mine' : ''}${out ? ' out' : ''}" style="--i:${i}">
+            <tr class="${mine || e.id === highlightId ? 'mine' : ''}${out ? ' out' : ''}" style="--i:${i}">
               <td class="rank rank-${i + 1}">${out ? '圏外' : i + 1}</td>
               <td class="name">${name}</td>
               <td class="num">${e.correct}</td>
@@ -1026,14 +1393,17 @@ export class App {
   }
 
   private onRankingKey(e: KeyboardEvent): void {
+    if (this.submitting) return
     if (this.draft) {
       this.onDraftRankingKey(e)
       return
     }
-    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    if (e.code === 'Tab' && !e.repeat) {
+      e.preventDefault()
+      this.toggleRankingScope()
+    } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
       const n = DIFFICULTIES.length
-      this.rankingIndex = (this.rankingIndex + (e.code === 'ArrowLeft' ? n - 1 : 1)) % n
-      this.renderRanking()
+      this.switchRankingDifficulty((this.rankingIndex + (e.code === 'ArrowLeft' ? n - 1 : 1)) % n)
       e.preventDefault()
     } else if (e.code === 'Escape') {
       this.showTitle()
@@ -1046,18 +1416,21 @@ export class App {
 
   /** 結果画面から来たランキング画面（未登録）のキー操作。難易度は切り替えない */
   private onDraftRankingKey(e: KeyboardEvent): void {
-    // ニックネーム入力中のキーは入力欄で扱う
-    if (this.naming) return
-    if (e.code === 'Escape') {
+    // ニックネーム入力中・送信中のキーは入力欄で扱う
+    if (this.naming || this.submitting) return
+    if (e.code === 'Tab' && !e.repeat) {
+      e.preventDefault()
+      this.toggleRankingScope()
+    } else if (e.code === 'Escape') {
       this.showTitle()
     } else if (e.code === 'Space' && !e.repeat) {
       e.preventDefault()
       this.startGame()
-    } else if (isEnterKey(e) && this.draft?.rank !== null) {
+    } else if (isEnterKey(e) && this.canRegisterDraft()) {
       // この Enter が入力欄に入らないようにする
       e.preventDefault()
       this.setNaming(true)
-    } else if (e.code === 'Backspace' && !e.repeat && this.draft?.rank !== null) {
+    } else if (e.code === 'Backspace' && !e.repeat && this.canRegisterDraft()) {
       e.preventDefault()
       this.declineRegister()
     }

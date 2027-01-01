@@ -20,6 +20,26 @@
 
 ---
 
+## 2027-01-01 Cloudflare Workers + D1 によるオンラインランキングを追加
+- ログ: logs/2027-01-01_2208_online-ranking.md
+- コミット: 本履歴を含むコミット「[online-ranking] Cloudflare WorkersとD1によるオンラインランキングを追加する」
+- 実装・変更
+  - `wrangler.jsonc`・`db/schema.sql`・`worker/index.ts`・`worker/validation.ts`・`worker/types.ts`・`worker/index.test.ts` を追加し、Cloudflare Workers + Static Assets + D1 による `/api/session`（セッション発行）・`/api/ranking`（上位20件取得・スコア登録と全体順位算出）および静的アセット配信を実装
+  - `src/logic/ranking.ts`・`src/logic/ranking.test.ts` にオンライン上位20件定数（`ONLINE_RANKING_SIZE`）や入力サニタイズなどの共通処理を追加
+  - `src/ui/onlineRanking.ts` を追加し、プレイ開始時の非同期セッション発行・オンラインランキング取得・スコア登録の API クライアントを実装
+  - `src/ui/app.ts`・`src/style.css` を更新し、ランキング画面に「🌐 みんな」（上位20件）と「💻 自分」（ローカル上位10件）のクリック／`Tab` キー切替、結果画面からの1回の入力でのローカル・オンライン同時登録、20位以内ハイライト・20位圏外の全体順位表示、オフライン／通信エラー時のローカルフォールバックを実装
+  - `tsconfig.json`・`vite.config.ts`・`.gitignore`（`.wrangler/` 追加）・`README.md` を Cloudflare Workers + D1 構成に合わせて更新
+- 判断
+  - [確認済み] Cloudflare Workers + Static Assets + D1 でオンラインランキング（「🌐 みんな」上位20件）とローカルランキング（「💻 自分」上位10件）を切り替えられる構成とし、プレイ開始時のセッション発行と数値・プレイ時間（85秒〜30分）検証を行う
+  - [AI判断] `worker/validation.ts` の `qwertyMiss` 検証は通常ミス（`miss`）とは独立集計されるゲーム仕様に合わせ、`qwertyMiss <= miss` の制約は設けず `0..2000` の独立範囲チェックとした
+  - [AI判断] `.gitignore` に `.wrangler/` を追加し、Wrangler のローカルキャッシュや D1 ローカル状態が追跡されないようにした
+  - [AI判断] `worker/types.ts` に必要最小限の D1 / Assets バインディング型定義を置き、ランタイム・型定義パッケージの追加依存を増やさない構成とした
+  - [AI判断] オンライン API のエラーハンドリングはフォールバック優先とし、`startPlaySession` 失敗時は `null` を返してゲーム開始を止めず、ランキング取得失敗時はエラー案内と「💻 自分」への切替導線を表示、登録時にオンライン送信のみ失敗した場合はローカル保存済みである旨と控えめな注意文を表示するようにした
+  - [AI判断] タブ・難易度の素早い切り替えやプレイやり直し時のレースコンディション対策として、`fetchSeq`（ランキング取得連番）と `playSessionSeq`（セッション取得連番）を導入し、古い非同期応答で現在の状態・表示を上書きしないようにした
+  - [AI判断] 結果画面からの登録は1回のニックネーム入力でローカル（上位10件以内なら保存）とオンライン（セッションがあれば圏外でも送信して全体順位を記録）をまとめて実行し、送信中は入力欄・スコープタブ・キー操作をロックして二重送信を防止した
+  - [AI判断] `POST /api/ranking` 応答に含まれる最新の上位20件・全体順位・総件数をそのまま反映し、登録直後の追加取得なしで上位20位以内ハイライトと20位圏外の「今回の順位：○位（○件中）」を表示するようにした
+- 仕様書の更新: 「スコアランキング」をオンライン（「🌐 みんな」上位20件）とローカル（「💻 自分」上位10件）の切替・セッション発行・同時登録・検証・フォールバック仕様へ更新し、「公開方法」を Cloudflare Workers + Static Assets + D1 構成へ更新
+
 ## 2027-01-01 公開先を Cloudflare Pages（random-type.mahoubin.com）向けに切り替え
 - ログ: logs/2027-01-01_2133_cloudflare-pages.md
 - コミット: 本履歴を含むコミット「[cloudflare-pages] 公開先をCloudflare Pages(random-type.mahoubin.com)向けに切り替える」
