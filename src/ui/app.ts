@@ -4,18 +4,17 @@ import { SENTENCES } from '../data/sentences'
 import { Game } from '../logic/game'
 import {
   ComboCounter,
-  GRADE_KPM,
+  GRADE_KEYS,
   GRADE_ORDER,
   comboTier,
   grade,
-  gradeKpm,
+  gradeKeys,
   gradeMeterLevel,
   isFound,
   type HypeEvent,
 } from '../logic/hype'
 import { SWAP_CODES, defaultLayout, isChanged, type Layout } from '../logic/keys'
 import { NAME_MAX, RANKING_SIZE, addEntry, normalizeName, rankOf, type RankingEntry } from '../logic/ranking'
-import { kpm } from '../logic/score'
 import { shuffleLayout, type Difficulty } from '../logic/shuffle'
 import { AttractVideo } from './attract'
 import { Fx, PARTY_COLORS } from './fx'
@@ -667,20 +666,18 @@ export class App {
     this.sound.play('timeup')
     const { correct, miss, qwertyMiss } = game.score
     const difficulty = DIFFICULTIES[this.difficultyIndex]
-    const kpmValue = kpm(correct, game.elapsedMs(now))
     const rows: [string, number][] = [
       ['正しく打てた打鍵数', correct],
-      ['kpm', kpmValue],
       ['ミス数', miss],
       ['QWERTY の位置を打った回数', qwertyMiss],
       ['最大コンボ', maxCombo],
     ]
-    const rankKpm = gradeKpm(correct, miss + qwertyMiss, game.elapsedMs(now))
-    const gradeValue = grade(difficulty.id, rankKpm)
-    const level = Math.max(METER_MIN_LEVEL, gradeMeterLevel(difficulty.id, rankKpm))
+    const rankKeys = gradeKeys(correct, miss + qwertyMiss)
+    const gradeValue = grade(difficulty.id, rankKeys)
+    const level = Math.max(METER_MIN_LEVEL, gradeMeterLevel(difficulty.id, rankKeys))
     const rank = rankOf(loadRanking(difficulty.id), game.score)
     this.draft = {
-      entry: { id: newEntryId(), name: '', correct, miss, qwertyMiss, kpm: kpmValue, date: new Date().toISOString() },
+      entry: { id: newEntryId(), name: '', correct, miss, qwertyMiss, date: new Date().toISOString() },
       rank,
     }
     this.root.innerHTML = `
@@ -713,7 +710,7 @@ export class App {
 
   /** ランクの基準の目盛りがついたメーター（下から D・C・B・A・S・GOD）。ハンコはメーターの横に押す */
   private meterHtml(difficulty: Difficulty, gradeValue: string): string {
-    const [god, s, a, b, c] = GRADE_KPM[difficulty]
+    const [god, s, a, b, c] = GRADE_KEYS[difficulty]
     const lines = [c, b, a, s, god]
     return `
       <div class="meter" style="--bands:${GRADE_ORDER.length}">
@@ -726,7 +723,7 @@ export class App {
           ${lines.map((v, i) => `<span class="meter-line" style="--b:${i + 1}"><span>${v}</span></span>`).join('')}
           <div class="meter-needle"></div>
         </div>
-        <div class="meter-unit">kpm</div>
+        <div class="meter-unit">打鍵数</div>
         <div class="grade grade-${gradeValue}" hidden><span class="grade-label">RANK</span><span class="grade-letter">${gradeValue}</span></div>
       </div>`
   }
@@ -1006,7 +1003,7 @@ export class App {
     body.innerHTML = `
       <table class="ranking-table">
         <thead>
-          <tr><th>順位</th><th>名前</th><th>打鍵数</th><th>kpm</th><th>ミス</th><th>QWERTY</th><th>日付</th></tr>
+          <tr><th>順位</th><th>名前</th><th>打鍵数</th><th>ミス</th><th>QWERTY</th><th>日付</th></tr>
         </thead>
         <tbody>
           ${rows
@@ -1018,7 +1015,6 @@ export class App {
               <td class="rank rank-${i + 1}">${out ? '圏外' : i + 1}</td>
               <td class="name">${name}</td>
               <td class="num">${e.correct}</td>
-              <td class="num">${e.kpm}</td>
               <td class="num miss">${e.miss}</td>
               <td class="num qwerty">${e.qwertyMiss}</td>
               <td class="date">${formatDate(e.date)}</td>

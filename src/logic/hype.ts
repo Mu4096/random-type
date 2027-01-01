@@ -92,34 +92,32 @@ export function isFound(result: KeyResult, keyChanged: boolean, gapMs: number): 
 
 export type Grade = 'GOD' | 'S' | 'A' | 'B' | 'C' | 'D'
 
-/** ランク評価の kpm の基準（GOD・S・A・B・C の下限）。難しいモードほど低い */
-export const GRADE_KPM: Readonly<Record<Difficulty, readonly [number, number, number, number, number]>> = {
-  easy: [100, 80, 60, 40, 20],
-  normal: [90, 70, 50, 30, 10],
-  chaos: [70, 55, 40, 25, 10],
+/** ランク評価の打鍵数の基準（GOD・S・A・B・C の下限）。難しいモードほど低い */
+export const GRADE_KEYS: Readonly<Record<Difficulty, readonly [number, number, number, number, number]>> = {
+  easy: [150, 120, 90, 60, 30],
+  normal: [135, 105, 75, 45, 15],
+  chaos: [105, 80, 60, 40, 15],
 }
 
 /** ミス1回（通常のミス・QWERTY 配列の位置のミス）で差し引く正しい打鍵数。5回のミスで1打鍵ぶん */
 export const GRADE_MISS_PENALTY = 0.2
 
 /**
- * ランク評価に使う kpm。正しい打鍵数からミスの分を少しだけ引いて計算する
+ * ランク評価に使う打鍵数。正しい打鍵数からミスの分を少しだけ引いて計算する
  * （ふつうのミスならほとんど変わらず、ガチャガチャ押してミスが極端に多いと大きく下がる）
  */
-export function gradeKpm(correct: number, misses: number, elapsedMs: number): number {
-  if (elapsedMs <= 0) return 0
-  const effective = Math.max(0, correct - misses * GRADE_MISS_PENALTY)
-  return Math.round((effective * 60000) / elapsedMs)
+export function gradeKeys(correct: number, misses: number): number {
+  return Math.round(Math.max(0, correct - misses * GRADE_MISS_PENALTY))
 }
 
 /** 結果画面のランク評価 */
-export function grade(difficulty: Difficulty, kpm: number): Grade {
-  const [god, s, a, b, c] = GRADE_KPM[difficulty]
-  if (kpm >= god) return 'GOD'
-  if (kpm >= s) return 'S'
-  if (kpm >= a) return 'A'
-  if (kpm >= b) return 'B'
-  if (kpm >= c) return 'C'
+export function grade(difficulty: Difficulty, keys: number): Grade {
+  const [god, s, a, b, c] = GRADE_KEYS[difficulty]
+  if (keys >= god) return 'GOD'
+  if (keys >= s) return 'S'
+  if (keys >= a) return 'A'
+  if (keys >= b) return 'B'
+  if (keys >= c) return 'C'
   return 'D'
 }
 
@@ -131,13 +129,13 @@ export const GRADE_METER_TOP = 1.25
 
 /**
  * 結果画面のメーターの高さ（0〜6。ランク1つぶんの区間を1とする）。
- * 区間はランクごとに同じ高さにし、区間の中は kpm に比例させる。整数部分が GRADE_ORDER の位置になる
+ * 区間はランクごとに同じ高さにし、区間の中は打鍵数に比例させる。整数部分が GRADE_ORDER の位置になる
  */
-export function gradeMeterLevel(difficulty: Difficulty, kpm: number): number {
-  const [god, s, a, b, c] = GRADE_KPM[difficulty]
+export function gradeMeterLevel(difficulty: Difficulty, keys: number): number {
+  const [god, s, a, b, c] = GRADE_KEYS[difficulty]
   const edges = [0, c, b, a, s, god, god * GRADE_METER_TOP]
   for (let i = 0; i < GRADE_ORDER.length; i++) {
-    if (kpm < edges[i + 1]) return i + Math.max(0, kpm - edges[i]) / (edges[i + 1] - edges[i])
+    if (keys < edges[i + 1]) return i + Math.max(0, keys - edges[i]) / (edges[i + 1] - edges[i])
   }
   return GRADE_ORDER.length
 }

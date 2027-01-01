@@ -13,7 +13,6 @@ export interface RankingEntry extends Score {
   /** 登録ごとに一意な ID（登録直後に自分の行を光らせるのに使う） */
   id: string
   name: string
-  kpm: number
   /** 登録日時（ISO 8601） */
   date: string
 }
@@ -54,17 +53,28 @@ export function normalizeName(input: string): string {
   return name === '' ? DEFAULT_NAME : name
 }
 
-/** 保存データを読み込むとき、壊れた記録を取り除く */
+/** 保存データを読み込むとき、壊れた記録を取り除く（旧データの余分な kpm なども落とす） */
 export function sanitizeEntries(data: unknown): RankingEntry[] {
   if (!Array.isArray(data)) return []
-  const valid = data.filter(
-    (e): e is RankingEntry =>
+  const valid: RankingEntry[] = []
+  for (const e of data) {
+    if (
       typeof e === 'object' &&
       e !== null &&
       typeof e.id === 'string' &&
       typeof e.name === 'string' &&
       typeof e.date === 'string' &&
-      [e.correct, e.miss, e.qwertyMiss, e.kpm].every((n) => Number.isFinite(n)),
-  )
+      [e.correct, e.miss, e.qwertyMiss].every((n) => Number.isFinite(n))
+    ) {
+      valid.push({
+        id: e.id,
+        name: e.name,
+        correct: e.correct,
+        miss: e.miss,
+        qwertyMiss: e.qwertyMiss,
+        date: e.date,
+      })
+    }
+  }
   return valid.sort(compareScore).slice(0, RANKING_SIZE)
 }

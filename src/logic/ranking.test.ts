@@ -13,7 +13,7 @@ import {
 let seq = 0
 function entry(correct: number, miss = 0, qwertyMiss = 0, name = `p${seq}`): RankingEntry {
   seq++
-  return { id: `id${seq}`, name, correct, miss, qwertyMiss, kpm: correct, date: '2026-10-16T00:00:00.000Z' }
+  return { id: `id${seq}`, name, correct, miss, qwertyMiss, date: '2026-10-16T00:00:00.000Z' }
 }
 
 describe('compareScore', () => {
@@ -111,5 +111,18 @@ describe('sanitizeEntries', () => {
     const good = [entry(10), entry(30)]
     const data = [...good, { id: 'x', name: 'bad' }, 'oops', { ...entry(20), correct: 'NaN' }]
     expect(sanitizeEntries(data).map((e) => e.correct)).toEqual([30, 10])
+  })
+  it('旧形式（kpm フィールドあり）のデータも壊さず読み込み、kpm は取り除く', () => {
+    const legacy = [
+      { id: 'old1', name: 'むかしの記録', correct: 120, miss: 3, qwertyMiss: 1, kpm: 80, date: '2026-10-16T00:00:00.000Z' },
+      { id: 'old2', name: '記録2', correct: 150, miss: 0, qwertyMiss: 0, kpm: 100, date: '2026-10-17T00:00:00.000Z' },
+    ]
+    const result = sanitizeEntries(legacy)
+    expect(result).toEqual([
+      { id: 'old2', name: '記録2', correct: 150, miss: 0, qwertyMiss: 0, date: '2026-10-17T00:00:00.000Z' },
+      { id: 'old1', name: 'むかしの記録', correct: 120, miss: 3, qwertyMiss: 1, date: '2026-10-16T00:00:00.000Z' },
+    ])
+    expect('kpm' in result[0]).toBe(false)
+    expect('kpm' in result[1]).toBe(false)
   })
 })

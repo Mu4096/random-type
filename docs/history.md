@@ -20,6 +20,24 @@
 
 ---
 
+## 2027-01-01 kpmを廃止し打鍵数ベースのランク評価に
+- ログ: logs/2027-01-01_2101_grade-by-keys.md
+- コミット: 本履歴を含むコミット「[grade-by-keys] kpmを廃止し打鍵数ベースのランク評価にする」
+- 実装・変更
+  - `src/logic/score.ts` の `kpm()` を削除し、`src/logic/game.ts` のコメントから kpm の記述を削除
+  - `src/logic/hype.ts` の定数・関数を `GRADE_KEYS`・`gradeKeys` に改名し、難易度別の打鍵数基準（easy: 150/120/90/60/30、normal: 135/105/75/45/15、chaos: 105/80/60/40/15）へ更新
+  - `src/logic/ranking.ts` の `RankingEntry` から `kpm` を削除し、既存の `kpm` 付き `localStorage` データを壊さず読み込めるよう後方互換を保持
+  - `src/ui/app.ts`・`src/style.css` で結果画面の kpm 行とランキング画面の kpm 列を削除し、ランクメーターの単位札を「打鍵数」（`white-space: nowrap`）に変更
+  - `src/logic/hype.test.ts`・`game.test.ts`・`ranking.test.ts`・`promo/director.ts`・`README.md` を新仕様へ更新
+- 判断
+  - [確認済み] kpm の概念・表示を廃止し、結果画面のスコア行は「正しく打てた打鍵数」「ミス数」「QWERTY配列の位置を打った回数」「最大コンボ」の4行、ランキング表は kpm 列なしの6項目にする（既存の `kpm` 付き localStorage データは後方互換で読み込む）
+  - [確認済み] ランク評価は打鍵数ベースの新基準（easy 150〜30 / normal 135〜15 / chaos 105〜15）とし、ミス減点（通常ミス＋QWERTYミスの合計×0.2、下限0）は維持、メーターの単位札は「打鍵数」にする
+  - [確認済み] `promo/` はビルド・型チェック影響分のみ修正し、宣伝動画の再撮影は行わない。`README.md` も合わせて更新する
+  - [AI判断] `gradeKeys` は `Math.round(Math.max(0, correct - misses * GRADE_MISS_PENALTY))` とし、従来の丸め・下限方針および `GRADE_METER_TOP = 1.25` を踏襲
+  - [AI判断] `hype.ts` の識別子を `GRADE_KEYS`・`gradeKeys` に改名し、`game.ts` の `elapsedMs()` は経過時間取得メソッドとして残した
+  - [AI判断] `ranking.ts` の `sanitizeEntries` で必要な6フィールドのみ再構築して余分な `kpm` を落とす形にし、`.meter-unit` に `white-space: nowrap` を追加
+- 仕様書の更新: 「表示するスコア」から kpm を削除、「結果画面」のランク評価・メーター・ミス減点・基準表を打鍵数ベースへ更新、「スコアランキング」の表示項目から kpm を削除
+
 ## 2026-11-08 放置したときの宣伝動画を初期値オフに
 - ログ: logs/2026-11-08_0241_attract-default-off.md
 - コミット: 本履歴を含むコミット「[attract-default-off] 放置したときの宣伝動画を初期値オフにする」

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ComboCounter, FEVER_COMBO, GRADE_ORDER, comboTier, grade, gradeKpm, gradeMeterLevel, isFound, milestoneLabel } from './hype'
+import { ComboCounter, FEVER_COMBO, GRADE_ORDER, comboTier, grade, gradeKeys, gradeMeterLevel, isFound, milestoneLabel } from './hype'
 
 describe('ComboCounter', () => {
   it('正解で増え、ミスで 0 に戻る。途切れた数を返す', () => {
@@ -98,73 +98,93 @@ describe('isFound', () => {
 })
 
 describe('grade', () => {
-  it('kpm の基準でランクが決まる', () => {
-    expect(grade('easy', 100)).toBe('GOD')
-    expect(grade('easy', 99)).toBe('S')
-    expect(grade('easy', 80)).toBe('S')
-    expect(grade('easy', 79)).toBe('A')
-    expect(grade('easy', 60)).toBe('A')
-    expect(grade('easy', 59)).toBe('B')
-    expect(grade('easy', 40)).toBe('B')
-    expect(grade('easy', 20)).toBe('C')
-    expect(grade('easy', 19)).toBe('D')
+  it('打鍵数の基準でランクが決まる（簡単初心者モード）', () => {
+    expect(grade('easy', 150)).toBe('GOD')
+    expect(grade('easy', 149)).toBe('S')
+    expect(grade('easy', 120)).toBe('S')
+    expect(grade('easy', 119)).toBe('A')
+    expect(grade('easy', 90)).toBe('A')
+    expect(grade('easy', 89)).toBe('B')
+    expect(grade('easy', 60)).toBe('B')
+    expect(grade('easy', 59)).toBe('C')
+    expect(grade('easy', 30)).toBe('C')
+    expect(grade('easy', 29)).toBe('D')
   })
 
-  it('難易度ごとの GOD の基準', () => {
-    expect(grade('normal', 90)).toBe('GOD')
-    expect(grade('normal', 89)).toBe('S')
-    expect(grade('chaos', 70)).toBe('GOD')
-    expect(grade('chaos', 69)).toBe('S')
+  it('ちょっぴり難しめモードの基準', () => {
+    expect(grade('normal', 135)).toBe('GOD')
+    expect(grade('normal', 134)).toBe('S')
+    expect(grade('normal', 105)).toBe('S')
+    expect(grade('normal', 104)).toBe('A')
+    expect(grade('normal', 75)).toBe('A')
+    expect(grade('normal', 74)).toBe('B')
+    expect(grade('normal', 45)).toBe('B')
+    expect(grade('normal', 44)).toBe('C')
+    expect(grade('normal', 15)).toBe('C')
+    expect(grade('normal', 14)).toBe('D')
   })
 
-  it('ちょっぴり難しめモードの S は 70 から', () => {
-    expect(grade('normal', 70)).toBe('S')
-    expect(grade('normal', 69)).toBe('A')
+  it('激ムズカオスモードの基準', () => {
+    expect(grade('chaos', 105)).toBe('GOD')
+    expect(grade('chaos', 104)).toBe('S')
+    expect(grade('chaos', 80)).toBe('S')
+    expect(grade('chaos', 79)).toBe('A')
+    expect(grade('chaos', 60)).toBe('A')
+    expect(grade('chaos', 59)).toBe('B')
+    expect(grade('chaos', 40)).toBe('B')
+    expect(grade('chaos', 39)).toBe('C')
+    expect(grade('chaos', 15)).toBe('C')
+    expect(grade('chaos', 14)).toBe('D')
   })
 
-  it('難しいモードほど同じ kpm でも高いランクになる', () => {
-    expect(grade('easy', 56)).toBe('B')
-    expect(grade('normal', 56)).toBe('A')
-    expect(grade('chaos', 56)).toBe('S')
+  it('難しいモードほど同じ打鍵数でも高いランクになる', () => {
+    expect(grade('easy', 80)).toBe('B')
+    expect(grade('normal', 80)).toBe('A')
+    expect(grade('chaos', 80)).toBe('S')
   })
 })
 
-describe('gradeKpm', () => {
-  it('ミスがなければ kpm と同じ', () => {
-    expect(gradeKpm(105, 0, 90000)).toBe(70)
+describe('gradeKeys', () => {
+  it('ミスがなければ正しい打鍵数と同じ', () => {
+    expect(gradeKeys(105, 0)).toBe(105)
   })
 
   it('ふつうのミスの数ならほんの少しだけ下がる', () => {
-    // 90秒で105打鍵・ミス30回：70 → 66
-    expect(gradeKpm(105, 30, 90000)).toBe(66)
+    // 105打鍵・ミス30回：105 - 30 * 0.2 = 99
+    expect(gradeKeys(105, 30)).toBe(99)
   })
 
-  it('ガチャガチャ押してミスが極端に多いと大きく下がる', () => {
-    // 90秒で200打鍵（kpm 133）でもミスが1000回なら0
-    expect(gradeKpm(200, 1000, 90000)).toBe(0)
-    expect(grade('easy', gradeKpm(200, 1000, 90000))).toBe('D')
+  it('小数が出る場合は四捨五入される', () => {
+    // 100 - 1 * 0.2 = 99.8 → 100、100 - 3 * 0.2 = 99.4 → 99
+    expect(gradeKeys(100, 1)).toBe(100)
+    expect(gradeKeys(100, 3)).toBe(99)
   })
 
-  it('時間が0なら0', () => {
-    expect(gradeKpm(10, 0, 0)).toBe(0)
+  it('ガチャガチャ押してミスが極端に多いと大きく下がり、0未満にはならない', () => {
+    expect(gradeKeys(200, 1000)).toBe(0)
+    expect(gradeKeys(200, 1500)).toBe(0)
+    expect(grade('easy', gradeKeys(200, 1000))).toBe('D')
   })
 })
 
 describe('gradeMeterLevel', () => {
-  it('ランクの基準の kpm でちょうど区間の境目になる', () => {
+  it('ランクの基準の打鍵数でちょうど区間の境目になる', () => {
     expect(gradeMeterLevel('easy', 0)).toBe(0)
-    expect(gradeMeterLevel('easy', 20)).toBe(1)
-    expect(gradeMeterLevel('easy', 30)).toBe(1.5)
-    expect(gradeMeterLevel('easy', 100)).toBe(5)
-    expect(gradeMeterLevel('easy', 125)).toBe(6)
+    expect(gradeMeterLevel('easy', 30)).toBe(1)
+    expect(gradeMeterLevel('easy', 45)).toBe(1.5)
+    expect(gradeMeterLevel('easy', 60)).toBe(2)
+    expect(gradeMeterLevel('easy', 90)).toBe(3)
+    expect(gradeMeterLevel('easy', 120)).toBe(4)
+    expect(gradeMeterLevel('easy', 150)).toBe(5)
+    expect(gradeMeterLevel('easy', 187.5)).toBe(6)
     expect(gradeMeterLevel('easy', 999)).toBe(6)
   })
 
   it('整数部分がランクの位置と一致する', () => {
     for (const d of ['easy', 'normal', 'chaos'] as const) {
-      for (let kpm = 0; kpm <= 150; kpm++) {
-        const level = Math.min(Math.floor(gradeMeterLevel(d, kpm)), GRADE_ORDER.length - 1)
-        expect(GRADE_ORDER[level]).toBe(grade(d, kpm))
+      for (let keys = 0; keys <= 250; keys++) {
+        const level = Math.min(Math.floor(gradeMeterLevel(d, keys)), GRADE_ORDER.length - 1)
+        expect(GRADE_ORDER[level]).toBe(grade(d, keys))
       }
     }
   })

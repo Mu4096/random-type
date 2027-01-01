@@ -593,7 +593,7 @@ const CLIPS: Record<string, Clip> = {
     startAt: 93_250,
     setup() {
       // ランキングを上手な記録で埋めておく（空だと1位扱いになり、苦戦したのに紙吹雪で祝われてしまう）
-      const top = Array.from({ length: 10 }, (_, i) => ({ id: `promo-${i}`, name: 'プロ', correct: 200 - i, miss: 0, qwertyMiss: 0, kpm: 133, date: '2026-10-01T00:00:00.000Z' }))
+      const top = Array.from({ length: 10 }, (_, i) => ({ id: `promo-${i}`, name: 'プロ', correct: 200 - i, miss: 0, qwertyMiss: 0, date: '2026-10-01T00:00:00.000Z' }))
       saveRanking('normal', top)
       startApp(1)
       at(93_250 + 250, () => caption('タイピングが得意な人ほど<em class="orange">ハマる！</em>', 'top'))

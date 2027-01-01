@@ -28,9 +28,3 @@ export function addResult(score: Score, result: KeyResult): Score {
       return score
   }
 }
-
-/** kpm（1分あたりの正しい打鍵数）。小数点以下は四捨五入 */
-export function kpm(correct: number, elapsedMs: number): number {
-  if (elapsedMs <= 0) return 0
-  return Math.round((correct * 60000) / elapsedMs)
-}

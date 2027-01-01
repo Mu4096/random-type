@@ -84,7 +84,7 @@ export class Game {
     return Math.max(0, this.playStartAt + this.timeLimitMs - now)
   }
 
-  /** プレイの経過時間（ミリ秒）。kpm の計算に使う */
+  /** プレイの経過時間（ミリ秒） */
   elapsedMs(now: number): number {
     return Math.min(this.timeLimitMs, Math.max(0, now - this.playStartAt))
   }

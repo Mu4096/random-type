@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Game, type Sentence } from './game'
 import { QWERTY_CHAR, SWAP_CODES, isChanged } from './keys'
-import { addResult, emptyScore, kpm } from './score'
+import { addResult, emptyScore } from './score'
 
 const SENTENCES: Sentence[] = [
   { text: '花', reading: 'はな' },
@@ -26,11 +26,6 @@ describe('score', () => {
     let s = emptyScore()
     for (const r of ['correct', 'correct', 'miss', 'qwerty-miss', 'ignored'] as const) s = addResult(s, r)
     expect(s).toEqual({ correct: 2, miss: 1, qwertyMiss: 1 })
-  })
-
-  it('kpm は1分あたりの正しい打鍵数', () => {
-    expect(kpm(300, 90_000)).toBe(200)
-    expect(kpm(1, 0)).toBe(0)
   })
 })
 
