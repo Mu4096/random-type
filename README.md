@@ -4,7 +4,7 @@
 
 1文打ち終わるたびにキーの配置がシャッフルされます。指が覚えている場所はもう信用できません。画面のキーボードを見て、入れ替わったキーを探しながら日本語の短文をローマ字で打ちましょう。
 
-▶ **遊ぶ：https://mu4096.github.io/random-type/**
+▶ **遊ぶ：https://random-type.mahoubin.com/**
 
 インストール不要。PC のブラウザと物理キーボードで遊べます（スマホ・タブレットは非対応）。
 
@@ -66,13 +66,13 @@ http://localhost:5173 を開くと遊べます。
 | `npm test` | Vitest でテストを1回実行 |
 | `npm run test:watch` | テストをウォッチモードで実行 |
 | `npm run build` | 型チェック（`tsc`）と `dist/` へのビルド |
-| `npm run preview` | ビルド結果を確認（http://localhost:4173/random-type/） |
+| `npm run preview` | ビルド結果を確認（http://localhost:4173/） |
 
 ## 技術構成
 
 - [Vite](https://vite.dev/) + TypeScript（フレームワーク・ランタイム依存なし）
 - [Vitest](https://vitest.dev/) によるテスト
-- GitHub Actions + GitHub Pages で公開。`main` に push するとテスト・ビルドして自動でデプロイ（テストが失敗したら公開しない）
+- Cloudflare Pages で公開（https://random-type.mahoubin.com/）。GitHub Actions（`.github/workflows/ci.yml`）で `main` への push や PR のたびにテスト・ビルドを実行
 
 ゲームロジック（キーの入れ替え・ローマ字判定・スコア・ランキング）は DOM に依存させず、Vitest でテストしています。
 
@@ -107,7 +107,7 @@ http://localhost:5173 を開くと遊べます。
 │  ├─ spec.md            仕様書
 │  └─ history.md         実装・判断の履歴
 ├─ logs/                 作業ログ
-└─ .github/workflows/    GitHub Pages へのデプロイ
+└─ .github/workflows/    CI（テスト・ビルド）
 ```
 
 ## 開発について

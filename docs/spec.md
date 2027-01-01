@@ -270,17 +270,17 @@ spaceやshiftなどのキー、数字キー、記号のキーは置き換わら�
 
 ## 公開方法
 
-GitHub Pages で公開している
+Cloudflare Pages で公開する（ルート配信 `base: '/'`、ビルド環境の Node.js バージョンは `.node-version` で 24 系を指定）
 
 リポジトリ: https://github.com/Mu4096/random-type （Public）
 
-URL: https://mu4096.github.io/random-type/
+URL: https://random-type.mahoubin.com/
 
 URL を Discord などで共有したときは、タイトル「RANDOM_TYPE」、説明文「1文打つたびにキーが入れ替わる！制限時間90秒で何打鍵いける？」、大きな画像（1200×630）を表示する。画像はタイトル画面と同じ配色で、1文字ずつ傾いたキー風の「RANDOM_TYPE」、ルール説明のカード、一部が入れ替わったキーの列
 
 ブラウザのタブのアイコン（ファビコン）は、メインの青の台に入れ替わる2つのキー（黄色の R とピンクの T）と入れ替えの矢印
 
-公開の仕組みは GitHub Actions（.github/workflows/deploy.yml）で、main ブランチに push するとテスト・ビルドして公開する（テストが失敗したら公開しない）
+GitHub Actions（`.github/workflows/ci.yml`）では、`main` ブランチへの push・PR・手動実行でテスト・ビルドのみを行う（デプロイは Cloudflare Pages 側で行う）
 
 ## 宣伝動画
 

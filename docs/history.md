@@ -20,6 +20,24 @@
 
 ---
 
+## 2027-01-01 公開先を Cloudflare Pages（random-type.mahoubin.com）向けに切り替え
+- ログ: logs/2027-01-01_2133_cloudflare-pages.md
+- コミット: 本履歴を含むコミット「[cloudflare-pages] 公開先をCloudflare Pages(random-type.mahoubin.com)向けに切り替える」
+- 実装・変更
+  - `vite.config.ts` の `base` をルート配信の `'/'` に変更
+  - `index.html` の `og:url` を `https://random-type.mahoubin.com/`、`og:image` を `https://random-type.mahoubin.com/ogp.png` に更新
+  - Cloudflare Pages のビルド環境向けに Node.js 24 系を指定する `.node-version`（`24`）を新規作成
+  - GitHub Pages デプロイ用の `.github/workflows/deploy.yml` を削除し、テスト・ビルド専用の `.github/workflows/ci.yml` を新規作成
+  - `README.md` の公開 URL・`npm run preview` の案内 URL（`http://localhost:4173/`）・技術構成・ファイル構成を Cloudflare Pages 構成へ更新
+  - 旧 GitHub Pages（`https://mu4096.github.io/random-type/`）を停止する運用へ切り替え（本作業と合わせて停止を実施）
+- 判断
+  - [確認済み] 公開先を GitHub Pages から Cloudflare Pages（`https://random-type.mahoubin.com/`）へ切り替え、`vite.config.ts` の `base` を `'/'`、`index.html` の OGP URL を新ドメインに変更する
+  - [確認済み] `.node-version`（`24`）を追加し、`README.md` を Cloudflare Pages 構成・`http://localhost:4173/` に合わせて更新する
+  - [確認済み] 旧 GitHub Pages（`Mu4096/random-type`）を停止する
+  - [AI判断] `base: '/'` のまま GitHub Pages（`/random-type/`）へ自動デプロイされるとアセットパスが壊れるため、`.github/workflows/deploy.yml` を削除し、`main` への push・PR・手動実行で `npm test` と `npm run build` を行う `.github/workflows/ci.yml` に置き換えた
+  - [AI判断] `.github/workflows/ci.yml` の `actions/setup-node@v4` では `node-version-file: .node-version` を参照して Node バージョン指定を一元化し、同一ブランチの古い実行を打ち切る `concurrency` と最小権限 `contents: read` を設定した
+- 仕様書の更新: 「公開方法」を Cloudflare Pages（`https://random-type.mahoubin.com/`、ルート配信 `base: '/'`、`.node-version` による Node 24 指定、GitHub Actions は `.github/workflows/ci.yml` でテスト・ビルドのみ）に合わせて更新
+
 ## 2027-01-01 kpmを廃止し打鍵数ベースのランク評価に
 - ログ: logs/2027-01-01_2101_grade-by-keys.md
 - コミット: 本履歴を含むコミット「[grade-by-keys] kpmを廃止し打鍵数ベースのランク評価にする」

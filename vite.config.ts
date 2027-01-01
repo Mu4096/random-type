@@ -1,11 +1,10 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 
-export default defineConfig(({ command, isPreview }) => ({
-  // GitHub Pages では https://mu4096.github.io/random-type/ で公開する。
-  // 開発サーバーは http://localhost:5173/ のままにしたいので、ビルドとプレビューのときだけ付ける
-  base: command === 'build' || isPreview ? '/random-type/' : '/',
+export default defineConfig({
+  // Cloudflare Pages（https://random-type.mahoubin.com/）のルート配信に合わせる
+  base: '/',
   test: {
     include: ['src/**/*.test.ts'],
   },
-}))
+})

@@ -1,17 +1,16 @@
 # 次の作業
 
-- 更新: 2027-01-01（grade-by-keys の後）
+- 更新: 2027-01-01（cloudflare-pages の後）
 
 ## やること
-AGENTS.md の実装順（1〜6）はすべて完了。現在は https://mu4096.github.io/random-type/（リポジトリ: Mu4096/random-type / Public）で公開中。
-`grade-by-keys`（kpm 廃止・打鍵数ベースのランク評価への変更）はローカルにコミット済み（未 push）。push はユーザーの指示があったときに行う。
+`grade-by-keys`（kpm 廃止・打鍵数ベースのランク評価）と `cloudflare-pages`（Cloudflare Pages 向け切り替え・CI 化）はコミット・`main` へ push 済み。旧 GitHub Pages（`https://mu4096.github.io/random-type/`）は停止済み。
 
-次に何をするかはユーザーに聞く。候補として出せるもの：
+次のステップ候補：
 
-- `grade-by-keys` の公開（`git push`）と、実機ブラウザでの確認
-  - 結果画面のスコア4行・ランクメーターの目盛り・単位札「打鍵数」およびランキング画面（kpm 列なし、旧 localStorage データの読み込み含む）の表示確認
-  - 公開ページの実機確認（伸ばし棒 `-` を含む文の入力、効果音・放置動画の音、Discord の OGP 表示、打鍵の取りこぼしがないか）
-- 公開先の検討（GitHub Pages から mahoubin.com への移行など）
+- Cloudflare ダッシュボードでの Pages プロジェクト作成とカスタムドメイン `random-type.mahoubin.com` の接続（リポジトリ: `Mu4096/random-type` / ブランチ: `main` / ビルドコマンド: `npm run build` / 出力ディレクトリ: `dist` / Node は `.node-version` で 24 系）
+  - 公開後の実機ブラウザ確認（`https://random-type.mahoubin.com/` の表示、伸ばし棒 `-` を含む文の入力、効果音・放置動画の音、Discord の OGP 表示、打鍵の取りこぼしがないか）
+  - `grade-by-keys` の結果画面（スコア4行・ランクメーターの目盛り・単位札「打鍵数」）およびランキング画面（kpm 列なし、旧 `localStorage` データの読み込み含む）の表示確認
+- オンラインランキング（Cloudflare Pages Functions + D1）の設計・実装
 - 宣伝動画（`promo/random-type-promo.mp4`）の kpm 表記の再撮影要否と手直し
   - `grade-by-keys` では動画の再撮影を行っていないため、結果場面（`lose`）に旧仕様の kpm 表記が残っている。再撮影するか判断する
   - 効果音と BGM の音量バランス・曲調の耳での確認、X での見え方（ミュート自動再生・スマホでの字幕）、縦長・正方形版の要否
@@ -29,15 +28,15 @@ AGENTS.md の実装順（1〜6）はすべて完了。現在は https://mu4096.g
 - ライセンス（`LICENSE` ファイル）の追加、および `README.md` へのスクリーンショット追加
 
 ## 着手前にユーザーへ確認すること
-- 次にやりたいこと（上の候補以外でもよい）
-- `grade-by-keys` をいつ `git push` して公開するか
+- Cloudflare Pages での `https://random-type.mahoubin.com/` 公開・動作確認が完了しているか
+- 次に進める作業（オンラインランキングの設計・実装、宣伝動画の再撮影、ゲームバランス調整など、上の候補以外でもよい）
 
 ## メモ
-- 公開中。`main` に push するとテスト・ビルドして自動で公開される（`.github/workflows/deploy.yml`）。公開したくない変更は push しない
+- 公開先は Cloudflare Pages（`https://random-type.mahoubin.com/`、ルート配信 `base: '/'`、`.node-version` で Node 24 系を指定）。GitHub Actions（`.github/workflows/ci.yml`）は `main` への push・PR・手動実行でテストとビルドのみ実行する
 - 作業フォルダは `C:\work\creative\RANDOM_TYPE-new`。隣の `RANDOM_TYPE` は旧フォルダで、origin が非公開の `Mu4096/random-type-old` を指している。旧フォルダでセッションを開いていたらユーザーに伝えて新フォルダで作業する
 - push はユーザーの指示があったときだけ。ユーザーはまとめて push する方針
 - ログの時刻は推測しない。書く前に毎回 `date "+%Y-%m-%d %H:%M"` を実行し、結果を見てから書く（`AGENTS.md` の「ログ」）
-- ユーザーの PowerShell では `npm.cmd` を使う（`AGENTS.md` のコマンド欄）。本番と同じ形の確認は `npm.cmd run build` → `npm.cmd run preview` で http://localhost:4173/random-type/
+- ユーザーの PowerShell では `npm.cmd` を使う（`AGENTS.md` のコマンド欄）。本番と同じ形の確認は `npm.cmd run build` → `npm.cmd run preview` で http://localhost:4173/
 - 遊び方・操作・ファイル構成を変えたら `README.md` も合わせて直す
 - 演出の判定（コンボ・ランク評価など）は `src/logic/hype.ts`（`GRADE_KEYS`, `GRADE_MISS_PENALTY`, `gradeKeys`, `grade`, `gradeMeterLevel`）、パーティクルと飛び出す文字は `src/ui/fx.ts`
 - `src/logic/ranking.ts` の `sanitizeEntries` は、旧バージョンの `localStorage` に残っている `kpm` 付きエントリを読み込んでも壊れず、必要な6フィールド（`id`, `name`, `correct`, `miss`, `qwertyMiss`, `date`）だけを残して取り込む後方互換実装になっている
